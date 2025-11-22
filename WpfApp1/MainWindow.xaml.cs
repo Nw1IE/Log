@@ -9,6 +9,7 @@ using System.Windows.Media.Imaging;
 using System.Windows.Navigation;
 using System.Windows.Shapes;
 using System.IO;
+using System.Diagnostics;
 
 namespace WpfApp1
 {
@@ -17,135 +18,105 @@ namespace WpfApp1
     /// </summary>
     public partial class MainWindow : Window
     {
-        private readonly SemaphoreSlim _semaphore = new SemaphoreSlim(3, 3);
-        private readonly ReaderWriterLockSlim _rwLock = new ReaderWriterLockSlim();
-        private CancellationTokenSource _cts;
-
-        private string filePath = "FileName.txt";
-
-
+        private readonly SemaphoreSlim _dbSemaphore = new SemaphoreSlim(4, 4);
+        private readonly ReaderWriterLockSlim _configLock = new ReaderWriterLockSlim();
+        private const string ConfigPath = "config.txt";
 
         public MainWindow()
         {
             InitializeComponent();
-            Log("Приложение инициализировано");
+            Log("Приложение запущено");
         }
 
 
-        private void StartClick(object sender, RoutedEventArgs e)
+        private async void ConnectClick(object sender, RoutedEventArgs e)
         {
-            _cts = new CancellationTokenSource();
-            Log("Запуск 5 фоновых задач");
-
-            for (int i = 1; i <= 5; i++)
+            Log("Попытка подключения к базе данных...");
+            await Task.Run(async () =>
             {
-                int taskId = i;
-                Task.Run(() => WriteToFileAsync(taskId, _cts.Token));
-            }
+                await _dbSemaphore.WaitAsync();
+                Dispatcher.Invoke(() => ProgressBar.Value = 4 - _dbSemaphore.CurrentCount);
+                Log("Подключение установлено");
+
+                await Task.Delay(3000);
+
+                _dbSemaphore.Release();
+                Dispatcher.Invoke(() => ProgressBar.Value = 4 - _dbSemaphore.CurrentCount);
+                Log("Подключение завершено");
+
+                Dispatcher.Invoke(() =>
+                {
+                    ProgressBar.Value = ProgressBar.Maximum;
+                });
+
+                await Task.Delay(1000);
+
+                Dispatcher.Invoke(() =>
+                {
+                    ProgressBar.Value = 4 - _dbSemaphore.CurrentCount;
+                });
+            });
         }
 
 
-
-        private async Task WriteToFileAsync(int taskId, CancellationToken token)
+        private void ReadConfigClick(object sender, RoutedEventArgs e)
         {
-            Log($"[Задача {taskId}] Ожидание разрешения...");
-            long start = Stopwatch.GetTimestamp();
-
-            try
+            Task.Run(() =>
             {
-                await _semaphore.WaitAsync(token);
-                long end = Stopwatch.GetTimestamp();
-
-
-                long waitMs = (end - start) * 1000 / Stopwatch.Frequency;
-
-
-
-                Log($"[Задача {taskId}] Разрешение получено (ожидание: {waitMs} мс)");
-
-                _rwLock.EnterWriteLock();
+                _configLock.EnterReadLock();
                 try
                 {
-                    string content = $"[Задача {taskId}] Запись в файл в {DateTime.Now:HH:mm:ss}";
-                    File.AppendAllText(filePath, content + Environment.NewLine);
-                    Log($"[Задача {taskId}] Запись завершена");
+                    string config = File.Exists(ConfigPath) ? File.ReadAllText(ConfigPath) : "(пусто)";
+                    Log($"Конфигурация прочитана: {config}");
                 }
                 finally
                 {
-                    _rwLock.ExitWriteLock();
+                    _configLock.ExitReadLock();
                 }
-
-                await Task.Delay(2000, token);
-            }
-            catch (OperationCanceledException)
-            {
-                Log($"[Задача {taskId}] Операция отменена");
-            }
-            finally
-            {
-                _semaphore.Release();
-                Log($"[Задача {taskId}] Разрешение освобождено");
-            }
+            });
         }
-
-
-
-        private void StopClick(object sender, RoutedEventArgs e)
+        //
+        private void WriteConfigClick(object sender, RoutedEventArgs e)
         {
-            _cts?.Cancel();
-            Log("Остановка фоновых задач");
-        }
-
-
-        private void ClearClick(object sender, RoutedEventArgs e)
-        {
-            try
+            Task.Run(() =>
             {
-                _rwLock.EnterWriteLock();
-                File.WriteAllText(filePath, string.Empty);
-                Dispatcher.Invoke(() =>
+                _configLock.EnterWriteLock();
+                try
                 {
-                    ListBox.Items.Add($"{DateTime.Now:HH:mm:ss} — Файл очищен");
-                    ListBox.ScrollIntoView(ListBox.Items[ListBox.Items.Count - 1]);
-                });
-            }
-            catch (Exception ex)
-            {
-                Log($"Ошибка при очистке файла: {ex.Message}");
-            }
-            finally
-            {
-                if (_rwLock.IsWriteLockHeld)
-                    _rwLock.ExitWriteLock();
-            }
+                    string newConfig = $"Обновлено в {DateTime.Now:HH:mm:ss}";
+                    File.WriteAllText(ConfigPath, newConfig);
+                    Log("Конфигурация обновлена");
+                }
+                finally
+                {
+                    _configLock.ExitWriteLock();
+                }
+            });
         }
-
 
         private void Log(string message)
         {
-            StreamWriter sw = new StreamWriter("FileName.txt");
-            sw.WriteLine(message);
-            sw.Close();
+            string logMessage = $"{DateTime.Now:HH:mm:ss} — {message}";
 
-            string log = $"{DateTime.Now:HH:mm:ss} — {message}";
-            File.WriteAllText(filePath, log);
-
-            Dispatcher.Invoke(() =>
-            {
-                ListBox.Items.Add($"{DateTime.Now:HH:mm:ss} — {message}");
-                ListBox.ScrollIntoView(ListBox.Items[ListBox.Items.Count - 1]);
-            });
-
-            _rwLock.EnterWriteLock();
+            // Идет запись в файл
             try
             {
-                File.AppendAllText(filePath, log + Environment.NewLine);
+                File.AppendAllText(@"C:\Users\Admin\source\repos\WpfApp30\WpfApp30\config.txt",
+                                  logMessage + Environment.NewLine);
             }
-            finally
+            catch (Exception ex)
             {
-                _rwLock.ExitWriteLock();
-            }
-        }
 
+                Debug.WriteLine($"Ошибка записи в первый файл: {ex.Message}");
+            }
+
+
+           
+            Dispatcher.Invoke(() =>
+            {
+                ListBox.Items.Add(logMessage);
+                ListBox.ScrollIntoView(ListBox.Items[ListBox.Items.Count - 1]);
+            });
+        }
     }
 }

@@ -99,47 +99,48 @@ namespace WpfApp25
 
         private void ClearClick(object sender, RoutedEventArgs e)
         {
-            try
+            // Полный путь к файлу для очищения 
+            string filePath = @"C:\Users\Admin\Source\Repos\Loge\WpfApp25\FileName.txt";
+
+            // Идет как бы перезапись файла
+            using (StreamWriter writer = new StreamWriter(filePath))
             {
-                _rwLock.EnterWriteLock();
-                File.WriteAllText(FilePath, string.Empty);
-                Dispatcher.Invoke(() =>
-                {
-                    ListBox.Items.Add($"{DateTime.Now:HH:mm:ss} — Файл очищен");
-                    ListBox.ScrollIntoView(ListBox.Items[ListBox.Items.Count - 1]);
-                });
-            }
-            catch (Exception ex)
-            {
-                Log($"Ошибка при очистке файла: {ex.Message}");
-            }
-            finally
-            {
-                if (_rwLock.IsWriteLockHeld)
-                    _rwLock.ExitWriteLock();
+                
             }
         }
 
 
         private void Log(string message)
         {
-            string log = $"{DateTime.Now:HH:mm:ss} — {message}";
+            string logMessage = $"{DateTime.Now:HH:mm:ss} — {message}";
 
-            Dispatcher.Invoke(() =>
+            // Идет запись в файл
+            try
             {
-                ListBox.Items.Add($"{DateTime.Now:HH:mm:ss} — {message}");
-                ListBox.ScrollIntoView(ListBox.Items[ListBox.Items.Count - 1]);
-            });
+                File.AppendAllText(@"C:\Users\Admin\Source\Repos\Loge\WpfApp25\FileName.txt",
+                                  logMessage + Environment.NewLine);
+            }
+            catch (Exception ex)
+            {
+              
+                Debug.WriteLine($"Ошибка записи в первый файл: {ex.Message}");
+            }
 
             _rwLock.EnterWriteLock();
             try
             {
-                File.AppendAllText(FilePath, log + Environment.NewLine);
+                File.AppendAllText(FilePath, logMessage + Environment.NewLine);
             }
             finally
             {
                 _rwLock.ExitWriteLock();
             }
+
+            Dispatcher.Invoke(() =>
+            {
+                ListBox.Items.Add(logMessage);
+                ListBox.ScrollIntoView(ListBox.Items[ListBox.Items.Count - 1]);
+            });
         }
     }
 }
